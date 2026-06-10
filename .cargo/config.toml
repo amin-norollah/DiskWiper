@@ -1,0 +1,11 @@
+# Statically link the C runtime on Windows (MSVC target).
+#
+# This makes the built diskwiper.exe fully self-contained: users can download
+# and run the single .exe without installing the Visual C++ Redistributable.
+# Slightly larger binary, but zero setup for end users; the right trade-off for
+# a downloadable tool.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.i686-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

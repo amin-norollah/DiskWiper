@@ -1,0 +1,38 @@
+[package]
+name = "diskwiper"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.70"
+description = "A safe, high-performance secure free-space sanitizer for previously-deleted data."
+license = "MIT"
+authors = ["diskWiper contributors"]
+readme = "README.md"
+repository = "https://example.invalid/diskwiper"
+keywords = ["security", "sanitization", "wipe", "free-space", "forensics"]
+categories = ["command-line-utilities", "filesystem"]
+
+# Intentionally ZERO external dependencies.
+# Rationale: this is a destructive, security-sensitive tool. A zero-dependency
+# build has no supply-chain attack surface, is fully auditable, and compiles
+# completely offline. All primitives (CSPRNG seeding, ChaCha8 keystream, TUI,
+# argument parsing, structured logging) are implemented in-tree against the
+# standard library and hand-written Win32 FFI.
+
+[[bin]]
+name = "diskwiper"
+path = "src/main.rs"
+
+[lib]
+name = "diskwiper"
+path = "src/lib.rs"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "unwind"     # keep unwinding so RAII cleanup guards always run
+strip = true
+
+[profile.bench]
+opt-level = 3
+lto = "thin"
