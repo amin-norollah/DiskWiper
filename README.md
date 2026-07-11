@@ -1,5 +1,14 @@
 # diskWiper
 
+![Rust](https://img.shields.io/badge/Rust-1.70%2B-CE422B?logo=rust&logoColor=white)
+![Platform](https://img.shields.io/badge/platform-Windows-0078D6?logo=windows&logoColor=white)
+![Dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen)
+![Standalone](https://img.shields.io/badge/build-standalone%20.exe-success)
+![License](https://img.shields.io/badge/license-MIT-blue)
+![CI](https://github.com/amin-norollah/diskwiper/actions/workflows/ci.yml/badge.svg)
+
+![diskWiper in action](example.jpg)
+
 diskWiper cleans the **free space** on a drive so that files you deleted before
 can no longer be brought back by recovery tools. Your current files are **never
 touched**; only the empty space is overwritten.
