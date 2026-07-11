@@ -1,0 +1,37 @@
+name: Release
+
+# Builds a standalone Windows diskwiper.exe and attaches it to a GitHub Release
+# whenever you push a version tag like `v0.1.0`.
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Build Windows binary
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build release
+        run: cargo build --release
+
+      - name: Stage artifact
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item target/release/diskwiper.exe out/diskwiper.exe
+
+      - name: Create / update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/diskwiper.exe
+          generate_release_notes: true
