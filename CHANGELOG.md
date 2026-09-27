@@ -6,6 +6,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `shred <PATH>...` command: securely delete specific files and folders.
+  Overwrites in place with the selected strategy, truncates, renames to a
+  random name and removes. Folders require `--recursive`/`-r` plus a typed
+  `SHRED` confirmation; links are not followed; volume roots and the Windows
+  directory are refused. Supports `--dry-run`, `--yes`/`--force`, Ctrl+C.
+
 ## [0.1.0] - 2026-06-22
 
 ### Added

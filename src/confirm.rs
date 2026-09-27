@@ -123,6 +123,31 @@ pub fn build_confirmations(analysis: &Analysis) -> Vec<Confirmation> {
     list
 }
 
+/// Confirmations for `shred`. Unlike a free-space wipe this destroys files the
+/// user can still see, so shredding whole folders also asks for a typed token
+/// that `--yes` alone cannot answer.
+pub fn build_shred_confirmations(files: usize, bytes: u64, dirs: usize) -> Vec<Confirmation> {
+    let mut list = vec![Confirmation {
+        prompt: format!(
+            "Permanently destroy {files} file(s) ({})? This cannot be undone. [y/N]",
+            crate::util::human_bytes(bytes)
+        ),
+        expected: Expected::YesNo,
+        bypassable_by_yes: true,
+    }];
+
+    if dirs > 0 {
+        list.push(Confirmation {
+            prompt: format!(
+                "This includes {dirs} folder(s) and everything in them. Type SHRED to proceed:"
+            ),
+            expected: Expected::Token("SHRED".into()),
+            bypassable_by_yes: false,
+        });
+    }
+    list
+}
+
 /// Resolve a set of confirmations against automation flags. Returns the subset
 /// that still requires interactive input. If `force` is set, token prompts are
 /// also auto-satisfied (for scripted use on known-risky targets).
@@ -235,5 +260,17 @@ mod tests {
         assert!(pending.iter().any(|c| matches!(c.expected, Expected::Token(_))));
         // But --force clears everything.
         assert!(pending_after_flags(&cs, true, true).is_empty());
+    }
+
+    #[test]
+    fn shred_folders_need_token_even_with_yes() {
+        let files_only = build_shred_confirmations(3, 1024, 0);
+        assert!(pending_after_flags(&files_only, true, false).is_empty());
+
+        let with_dirs = build_shred_confirmations(3, 1024, 1);
+        let pending = pending_after_flags(&with_dirs, true, false);
+        assert_eq!(pending.len(), 1);
+        assert!(pending[0].is_satisfied("SHRED"));
+        assert!(!pending[0].is_satisfied("shred"));
     }
 }

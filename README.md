@@ -87,13 +87,14 @@ The program shows a plan and asks you to confirm before it writes anything.
 
 ## How to use
 
-diskWiper has three commands:
+diskWiper has four commands:
 
-| Command                | What it does                                                       |
-| ---------------------- | ------------------------------------------------------------------ |
-| `diskwiper list`       | Shows all your drives (letter, type, free space). Changes nothing. |
-| `diskwiper analyze D:` | Inspects drive `D:` and prints the plan. Changes nothing.          |
-| `diskwiper wipe D:`    | Cleans the free space on `D:`. Asks you to confirm first.          |
+| Command                   | What it does                                                       |
+| ------------------------- | ------------------------------------------------------------------ |
+| `diskwiper list`          | Shows all your drives (letter, type, free space). Changes nothing. |
+| `diskwiper analyze D:`    | Inspects drive `D:` and prints the plan. Changes nothing.          |
+| `diskwiper wipe D:`       | Cleans the free space on `D:`. Asks you to confirm first.          |
+| `diskwiper shred <PATH>`  | Securely deletes specific files or folders. Asks you first.        |
 
 Typical first run:
 
@@ -103,6 +104,27 @@ Typical first run:
 .\diskwiper.exe wipe E: --dry-run  # 3. see the full plan, still no changes
 .\diskwiper.exe wipe E:          # 4. do it (it asks you to confirm)
 ```
+
+### Shredding specific files
+
+`wipe` only cleans up files you have *already* deleted. If you want to get rid
+of a file for good right now, use `shred` instead of the Recycle Bin:
+
+```powershell
+.\diskwiper.exe shred .\tax-2025.pdf           # one file
+.\diskwiper.exe shred a.docx b.xlsx            # several files
+.\diskwiper.exe shred -r .\OldScans --dry-run  # a folder: show what would go
+.\diskwiper.exe shred -r .\OldScans            # ...and actually shred it
+```
+
+Each file is overwritten (using the same `--strategy` options as `wipe`),
+truncated, renamed to a random name so the original file name disappears too,
+and then deleted. Folders need `-r` and an extra typed `SHRED` confirmation.
+Links and junctions are never followed, and diskWiper refuses to shred a drive
+root or anything inside the Windows folder.
+
+On SSDs the old contents may survive in other flash cells, so diskWiper will
+remind you to run `wipe` on that drive afterwards.
 
 While a wipe runs you'll see a live progress bar with speed and time left. You
 can press **Ctrl+C** at any moment to stop safely. Run `diskwiper help` to see

@@ -25,6 +25,7 @@
 //! | [`discovery`] | Volume enumeration                                         |
 //! | [`fsanalyzer`]| Filesystem/medium analysis + risk assessment               |
 //! | [`engine`]    | The sanitization engine (fill / metadata-flood / verify)   |
+//! | [`shred`]     | Secure deletion of user-named files and folders            |
 //! | [`confirm`]   | Multi-step confirmation workflow state machine             |
 //! | [`cli`]       | Argument parsing, TUI, and command orchestration           |
 //!
@@ -42,6 +43,7 @@ pub mod model;
 pub mod platform;
 pub mod progress;
 pub mod rng;
+pub mod shred;
 pub mod strategy;
 pub mod util;
 

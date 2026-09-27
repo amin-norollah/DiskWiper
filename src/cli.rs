@@ -6,6 +6,7 @@
 //! diskwiper list                       # enumerate volumes
 //! diskwiper analyze <VOL>              # analyze a volume (no changes)
 //! diskwiper wipe <VOL> [options]       # sanitize free space (destructive)
+//! diskwiper shred <PATH>... [options]  # securely delete specific files
 //! diskwiper version | help
 //! ```
 
@@ -24,6 +25,7 @@ use crate::logging::{Level, Logger, Report};
 use crate::model::Volume;
 use crate::platform;
 use crate::progress::{Progress, ProgressReporter};
+use crate::shred;
 use crate::strategy::Strategy;
 use crate::util::human_bytes;
 
@@ -56,6 +58,9 @@ struct Options {
     assume_yes: bool,
     force: bool,
     dry_run: bool,
+
+    // shred options
+    recursive: bool,
 }
 
 impl Default for Options {
@@ -77,6 +82,7 @@ impl Default for Options {
             assume_yes: false,
             force: false,
             dry_run: false,
+            recursive: false,
         }
     }
 }
@@ -118,6 +124,7 @@ pub fn run(args: Vec<String>) -> i32 {
         "list" | "ls" => cmd_list(),
         "analyze" | "info" => cmd_analyze(rest),
         "wipe" | "sanitize" => cmd_wipe(rest),
+        "shred" => cmd_shred(rest),
         "version" | "--version" | "-V" => {
             println!("diskwiper {}", crate::VERSION);
             exit::OK
@@ -146,6 +153,9 @@ COMMANDS:
     analyze <VOL>            Analyze a volume and print the plan (no changes)
     wipe <VOL> [OPTIONS]     Overwrite FREE SPACE on a volume (destructive to
                              previously-deleted data only; existing files kept)
+    shred <PATH>... [OPTIONS]
+                             Securely delete specific files: overwrite, rename,
+                             then remove. Unlike wipe, this DOES destroy them.
     version                  Print version
     help                     Print this help
 
@@ -165,6 +175,10 @@ WIPE OPTIONS:
     --yes, -y                Auto-answer yes/no prompts (not typed tokens)
     --force                  Auto-answer ALL prompts (scripted; dangerous)
     --dry-run                Show the plan and stop before writing
+
+SHRED OPTIONS:
+    --recursive, -r          Allow folders (shreds everything inside them)
+    --strategy, --yes, --force, --dry-run work as for wipe
 
 GLOBAL OPTIONS:
     --quiet                  Suppress the live progress bar
@@ -425,6 +439,151 @@ fn cmd_wipe(args: &[String]) -> i32 {
 }
 
 // ---------------------------------------------------------------------------
+// shred
+// ---------------------------------------------------------------------------
+
+fn cmd_shred(args: &[String]) -> i32 {
+    let (positionals, opts) = match parse_options(args) {
+        Ok(x) => x,
+        Err(e) => {
+            eprintln!("{e}");
+            return exit::USAGE;
+        }
+    };
+    if positionals.is_empty() {
+        eprintln!("shred: missing <PATH>");
+        return exit::USAGE;
+    }
+    let paths: Vec<PathBuf> = positionals.iter().map(PathBuf::from).collect();
+
+    let plan = match shred::plan(&paths, opts.recursive) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("REFUSED: {e}");
+            return exit::NOT_CONFIRMED;
+        }
+    };
+    for s in &plan.skipped {
+        println!("Skipping {s}");
+    }
+    if plan.is_empty() {
+        println!("Nothing to shred.");
+        return exit::OK;
+    }
+
+    println!("================ diskWiper shred ================");
+    println!("Files         : {}", plan.files.len());
+    println!("Folders       : {}", plan.dirs.len());
+    println!("Size          : {}", human_bytes(plan.total_bytes()));
+    println!("Strategy      : {}", opts.strategy);
+    print_shred_media_warnings(&paths);
+    println!("=================================================
+");
+
+    if opts.dry_run {
+        for (path, len) in &plan.files {
+            println!("  {}  ({})", path.display(), human_bytes(*len));
+        }
+        println!("
+--dry-run: stopping before any write. Nothing was changed.");
+        return exit::OK;
+    }
+
+    let confirmations =
+        confirm::build_shred_confirmations(plan.files.len(), plan.total_bytes(), plan.dirs.len());
+    for c in confirm::pending_after_flags(&confirmations, opts.assume_yes, opts.force) {
+        match prompt_line(&c.prompt) {
+            Ok(answer) if c.is_satisfied(&answer) => {}
+            Ok(_) => {
+                eprintln!("Confirmation failed. Aborting; nothing was changed.");
+                return exit::NOT_CONFIRMED;
+            }
+            Err(e) => {
+                eprintln!("Could not read confirmation: {e}");
+                return exit::ERROR;
+            }
+        }
+    }
+
+    let logger = build_logger(&opts);
+    let cancel = Arc::new(AtomicBool::new(false));
+    install_cancel_handler(Arc::clone(&cancel));
+
+    let passes = opts.strategy.pass_count() as u64;
+    let progress = Progress::new(plan.total_bytes().saturating_mul(passes));
+    let reporter = ProgressReporter::spawn(
+        Arc::clone(&progress),
+        Duration::from_millis(200),
+        !opts.quiet,
+    );
+
+    logger.info(
+        "shred_start",
+        &[
+            ("files", (plan.files.len() as u64).into()),
+            ("bytes", plan.total_bytes().into()),
+            ("strategy", opts.strategy.name.into()),
+        ],
+    );
+    let outcome = shred::run(&plan, &opts.strategy, &cancel, &progress, &logger);
+    reporter.stop();
+
+    println!(
+        "
+Shredded {} file(s) and {} folder(s), {} written in {}.",
+        outcome.files_removed,
+        outcome.dirs_removed,
+        human_bytes(outcome.bytes_written),
+        crate::util::human_duration(progress.snapshot().elapsed.as_secs_f64()),
+    );
+    if !outcome.failures.is_empty() {
+        eprintln!("Could not shred:");
+        for f in &outcome.failures {
+            eprintln!("  - {f}");
+        }
+    }
+    logger.info(
+        "shred_end",
+        &[
+            ("files_removed", (outcome.files_removed as u64).into()),
+            ("failures", (outcome.failures.len() as u64).into()),
+            ("cancelled", outcome.cancelled.into()),
+        ],
+    );
+
+    if outcome.cancelled {
+        println!("Cancelled. Files not reached yet were left untouched.");
+        exit::CANCELLED
+    } else if !outcome.failures.is_empty() {
+        exit::ERROR
+    } else {
+        exit::OK
+    }
+}
+
+/// Tell the user when an in-place overwrite can't be fully trusted, based on
+/// the volume(s) the paths live on.
+fn print_shred_media_warnings(paths: &[PathBuf]) {
+    let plat = platform::active();
+    let mut seen = Vec::new();
+    for p in paths {
+        let Some(drive) = shred::drive_of(p) else { continue };
+        if seen.contains(&drive) {
+            continue;
+        }
+        let Ok(vol) = discovery::find_volume(plat.as_ref(), &drive) else { continue };
+        if vol.media == crate::model::MediaType::Ssd || vol.fs.is_copy_on_write() {
+            println!(
+                "Note          : {} is {} / {}; old copies may survive elsewhere.",
+                vol.id, vol.fs, vol.media
+            );
+            println!("                Run `diskwiper wipe {drive}` afterwards to clean those up.");
+        }
+        seen.push(drive);
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Config assembly
 // ---------------------------------------------------------------------------
 
@@ -497,6 +656,7 @@ fn parse_options(args: &[String]) -> Result<(Vec<String>, Options), String> {
             "--yes" | "-y" => opts.assume_yes = true,
             "--force" => opts.force = true,
             "--dry-run" => opts.dry_run = true,
+            "--recursive" | "-r" => opts.recursive = true,
             "--log-file" => {
                 opts.log_file = Some(PathBuf::from(take_value(args, &mut i, a)?));
             }
@@ -612,6 +772,15 @@ mod tests {
         assert!(opts.assume_yes);
         assert_eq!(opts.strategy.name, "zero");
         assert_eq!(opts.threads, Some(4));
+    }
+
+    #[test]
+    fn parse_recursive_short_flag() {
+        let a: Vec<String> = ["-r", "old", "--dry-run"].iter().map(|s| s.to_string()).collect();
+        let (pos, opts) = parse_options(&a).unwrap();
+        assert_eq!(pos, vec!["old".to_string()]);
+        assert!(opts.recursive);
+        assert!(opts.dry_run);
     }
 
     #[test]
