@@ -155,3 +155,7 @@ for all options.
 ## License
 
 MIT
+
+---
+
+Made by [Amin Norollah](https://norollah.com). More of my apps and free tools: [toyfox.app](https://toyfox.app/en/).
